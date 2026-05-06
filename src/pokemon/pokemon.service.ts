@@ -1,23 +1,22 @@
-import { 
-  BadRequestException, 
-  Injectable, 
-  InternalServerErrorException, 
-  NotFoundException 
-} from '@nestjs/common';
+import { BadRequestException, Injectable, InternalServerErrorException, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { isValidObjectId, Model } from 'mongoose';
 import { Pokemon } from './entities/pokemon.entity';
 
 import { CreatePokemonDto } from './dto/create-pokemon.dto';
 import { UpdatePokemonDto } from './dto/update-pokemon.dto';
+import { PaginationDto } from '../common/dto/pagination.dto';
 
 @Injectable()
 export class PokemonService {
 
   constructor(
+    
     @InjectModel( Pokemon.name )
     private readonly pokemonModel: Model<Pokemon>,
+
   ) {}
+
 
   async create(createPokemonDto: CreatePokemonDto) {
     createPokemonDto.name = createPokemonDto.name.toLocaleLowerCase();
@@ -25,41 +24,59 @@ export class PokemonService {
     try {
       const pokemon = await this.pokemonModel.create( createPokemonDto );
       return pokemon;
+      
     } catch (error) {
       this.handleExceptions( error );
     }
+
   }
 
-  findAll() {
-    return `This action returns all pokemon`;
+
+
+  findAll( paginationDto: PaginationDto ) {
+
+    const { limit = 10, offset = 0 } = paginationDto;
+
+    return this.pokemonModel.find()
+      .limit( limit )
+      .skip( offset )
+      .sort({
+        no: 1
+      })
+      .select('-__v');
+      
   }
 
   async findOne(term: string) {
     
+    // 1. Permitimos que la variable sea Pokemon o null inicialmente
     let pokemon: Pokemon | null = null;
 
-    // 1. Por Número (Convertimos el string 'term' a number con +)
+    // Búsqueda por número
     if ( !isNaN(+term) ) {
+      // Convertimos 'term' a número usando el símbolo +
       pokemon = await this.pokemonModel.findOne({ no: +term });
     }
 
-    // 2. Por MongoID
+    // Búsqueda por MongoID
     if ( !pokemon && isValidObjectId( term ) ) {
       pokemon = await this.pokemonModel.findById( term );
     }
 
-    // 3. Por Nombre
+    // Búsqueda por Nombre
     if ( !pokemon ) {
       pokemon = await this.pokemonModel.findOne({ name: term.toLowerCase().trim() });
     }
 
+    // 2. Si después de todas las búsquedas sigue siendo null, lanzamos la excepción
     if ( !pokemon ) 
       throw new NotFoundException(`Pokemon with id, name or no "${ term }" not found`);
     
+    // 3. Aquí TypeScript ya sabe que pokemon NO es null gracias al check anterior
     return pokemon;
   }
 
-async update( term: string, updatePokemonDto: UpdatePokemonDto) {
+  async update( term: string, updatePokemonDto: UpdatePokemonDto) {
 
     const pokemon = await this.findOne( term );
     if ( updatePokemonDto.name )
